@@ -6,12 +6,13 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from database import Base, engine, SessionLocal
-from models import Patient
+from models import Patient, LedgerBlock
+from ledger import add_block, validate_chain
 
-# Create the "patients" table in healthcare.db if it doesn't exist yet.
+# Create the patients and ledger tables in healthcare.db if they don't exist yet.
 Base.metadata.create_all(bind=engine)
 
-app = FastAPI(title="Healthcare CDSS Backend", version="0.1.0")
+app = FastAPI(title="Healthcare CDSS Backend", version="0.2.0")
 
 # Allow the React dev server to call this API from the browser.
 app.add_middleware(
@@ -29,12 +30,12 @@ def get_db():
     finally:
         db.close()
 
-# Returns the SHA-256 fingerprint of a record's content.
+# Returns the SHA-256 fingerprint of a patient record's content.
 def compute_hash(name: str, symptoms: str) -> str:
     content = f"{name}|{symptoms}"
     return hashlib.sha256(content.encode("utf-8")).hexdigest()
 
-# Converts a database row into a plain dictionary for the JSON response.
+# Converts a patient row into a plain dictionary for the JSON response.
 def patient_to_dict(p: Patient) -> dict:
     return {
         "id": p.id,
@@ -44,12 +45,24 @@ def patient_to_dict(p: Patient) -> dict:
         "record_hash": p.record_hash,
     }
 
+# Converts a ledger block into a plain dictionary for the JSON response.
+def block_to_dict(b: LedgerBlock) -> dict:
+    return {
+        "block_id": b.id,
+        "patient_id": b.patient_id,
+        "event_type": b.event_type,
+        "record_hash": b.record_hash,
+        "timestamp": b.timestamp,
+        "prev_hash": b.prev_hash,
+        "block_hash": b.block_hash,
+    }
+
 # Shape of the data expected when a new patient is submitted.
 class PatientInput(BaseModel):
     name: str
     symptoms: str
 
-# Root page, so the bare address no longer shows "Not Found".
+# Root page, so the bare address does not show "Not Found".
 @app.get("/")
 def root():
     return {"message": "Healthcare CDSS backend is running", "docs": "/docs"}
@@ -59,7 +72,7 @@ def root():
 def health_check():
     return {"status": "ok"}
 
-# Saves a new patient and stores a SHA-256 hash of the record.
+# Saves a new patient, hashes the record, and logs the event on the ledger.
 @app.post("/patients")
 def create_patient(data: PatientInput, db: Session = Depends(get_db)):
     new_patient = Patient(
@@ -70,10 +83,16 @@ def create_patient(data: PatientInput, db: Session = Depends(get_db)):
     db.add(new_patient)       # stage the new record
     db.commit()               # save it to the database
     db.refresh(new_patient)   # reload to get the auto-generated ID
+
+    # Append a block to the ledger recording this event
+    block = add_block(db, new_patient.id, "RECORD_CREATED", new_patient.record_hash)
+
     return {
-        "message": "Patient record saved",
+        "message": "Patient record saved and logged on the ledger",
         "id": new_patient.id,
         "record_hash": new_patient.record_hash,
+        "ledger_block_id": block.id,
+        "block_hash": block.block_hash,
     }
 
 # Returns every saved patient.
@@ -81,7 +100,7 @@ def create_patient(data: PatientInput, db: Session = Depends(get_db)):
 def list_patients(db: Session = Depends(get_db)):
     return [patient_to_dict(p) for p in db.query(Patient).all()]
 
-# Returns one patient by ID, or a 404 error if it doesn't exist.
+# Returns one patient by ID, or a 404 error if it does not exist.
 @app.get("/patients/{patient_id}")
 def get_patient(patient_id: int, db: Session = Depends(get_db)):
     p = db.query(Patient).filter(Patient.id == patient_id).first()
@@ -89,27 +108,68 @@ def get_patient(patient_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Patient not found")
     return patient_to_dict(p)
 
-# Recomputes the hash from the current data and compares it with the stored one.
+# Returns every block in the ledger, oldest first.
+@app.get("/ledger")
+def get_ledger(db: Session = Depends(get_db)):
+    blocks = db.query(LedgerBlock).order_by(LedgerBlock.id.asc()).all()
+    return [block_to_dict(b) for b in blocks]
+
+# Checks that the whole ledger chain is intact.
+@app.get("/ledger/validate")
+def validate_ledger(db: Session = Depends(get_db)):
+    return validate_chain(db)
+
+# Recomputes the record's hash and compares it with the hash on the ledger.
+# The ledger is the source of truth, not the patients table.
 @app.get("/verify/{patient_id}")
 def verify_patient(patient_id: int, db: Session = Depends(get_db)):
     p = db.query(Patient).filter(Patient.id == patient_id).first()
     if p is None:
         raise HTTPException(status_code=404, detail="Patient not found")
+
+    block = (
+        db.query(LedgerBlock)
+        .filter(
+            LedgerBlock.patient_id == patient_id,
+            LedgerBlock.event_type == "RECORD_CREATED",
+        )
+        .order_by(LedgerBlock.id.asc())
+        .first()
+    )
+    if block is None:
+        raise HTTPException(status_code=404, detail="No ledger entry found for this patient")
+
     recomputed = compute_hash(p.name, p.symptoms)
     return {
         "id": p.id,
-        "stored_hash": p.record_hash,
+        "ledger_block_id": block.id,
+        "ledger_hash": block.record_hash,
+        "database_hash": p.record_hash,
         "recomputed_hash": recomputed,
-        "integrity": "OK" if recomputed == p.record_hash else "TAMPERED",
+        "integrity": "OK" if recomputed == block.record_hash else "TAMPERED",
     }
 
-# TESTING ONLY: changes a record without updating its hash,
-# to simulate unauthorized modification and show that /verify detects it.
+# TESTING ONLY: simulates unauthorized modification of a record.
+# With cover_tracks=true it also overwrites the hash stored in the
+# patients table, like an attacker hiding their change. The ledger
+# still catches it because the original hash is on the ledger.
 @app.post("/demo/tamper/{patient_id}")
-def tamper_demo(patient_id: int, db: Session = Depends(get_db)):
+def tamper_demo(patient_id: int, cover_tracks: bool = False, db: Session = Depends(get_db)):
     p = db.query(Patient).filter(Patient.id == patient_id).first()
     if p is None:
         raise HTTPException(status_code=404, detail="Patient not found")
     p.symptoms = p.symptoms + " (modified)"
+    if cover_tracks:
+        p.record_hash = compute_hash(p.name, p.symptoms)
     db.commit()
-    return {"message": "Record modified without updating its hash (testing only)"}
+    return {"message": "Record modified (testing only)", "cover_tracks": cover_tracks}
+
+# TESTING ONLY: corrupts one ledger block to show chain validation fails.
+@app.post("/demo/tamper-block/{block_id}")
+def tamper_block_demo(block_id: int, db: Session = Depends(get_db)):
+    b = db.query(LedgerBlock).filter(LedgerBlock.id == block_id).first()
+    if b is None:
+        raise HTTPException(status_code=404, detail="Block not found")
+    b.record_hash = "f" * 64
+    db.commit()
+    return {"message": "Ledger block modified (testing only)", "block_id": block_id}
