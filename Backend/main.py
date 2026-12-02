@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from database import Base, engine, SessionLocal
 from models import Patient, LedgerBlock
 from ledger import add_block, validate_chain
+from predictor import predict_condition
 
 # Create the patients and ledger tables in healthcare.db if they don't exist yet.
 Base.metadata.create_all(bind=engine)
@@ -173,3 +174,15 @@ def tamper_block_demo(block_id: int, db: Session = Depends(get_db)):
     b.record_hash = "f" * 64
     db.commit()
     return {"message": "Ledger block modified (testing only)", "block_id": block_id}
+
+# Input shape for the AI prediction endpoint.
+class SymptomInput(BaseModel):
+    symptoms: str
+
+# Returns a preliminary AI triage suggestion for a symptom description.
+@app.post("/predict")
+def predict(data: SymptomInput):
+    try:
+        return predict_condition(data.symptoms)
+    except FileNotFoundError:
+        raise HTTPException(status_code=503, detail="AI model not found. Run AI_Module/train_eval.py first.")
