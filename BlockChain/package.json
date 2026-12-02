@@ -2,7 +2,15 @@
   "name": "BlockChain",
   "version": "1.0.0",
   "type": "module",
+  "scripts": {
+    "compile": "hardhat compile",
+    "node:local": "hardhat node --network hardhatMainnet --hostname 127.0.0.1 --port 8545",
+    "deploy:local": "hardhat ignition deploy ignition/modules/IntegrityLog.ts --network localhost",
+    "log:local": "hardhat run scripts/log-record.ts --network localhost",
+    "verify:local": "hardhat run scripts/verify-record.ts --network localhost"
+  },
   "devDependencies": {
+    "@nomicfoundation/hardhat-toolbox-viem": "^5.0.7",
     "@types/node": "^22.20.5",
     "hardhat": "^3.22.0",
     "typescript": "~6.0.3"

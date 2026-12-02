@@ -1,61 +1,104 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.20;
+pragma solidity ^0.8.34;
 
-// IntegrityLog stores SHA-256 fingerprints of patient records.
-// No medical data is ever stored on-chain, only IDs and hashes.
+/// @title IntegrityLog
+/// @notice Stores one write-once 32-byte commitment per application record ID.
+/// @dev Never store patient names, symptoms, or other medical data on-chain.
 contract IntegrityLog {
-    // The only account allowed to write to the log (the backend account)
-    address public owner;
-
-    // One log entry per patient record
     struct Entry {
-        bytes32 recordHash;   // SHA-256 fingerprint (exactly 32 bytes)
-        uint256 timestamp;    // block time when it was logged
-        address sender;       // account that logged it
-        bool exists;          // true once the record has been logged
+        bytes32 recordHash;
+        uint64 timestamp;
+        address loggedBy;
+        bool exists;
     }
 
-    // patientId => entry
-    mapping(uint256 => Entry) private entries;
+    address public owner;
+    address public pendingOwner;
 
-    // Event emitted every time a record is logged
+    mapping(uint256 patientId => Entry entry) private entries;
+
+    error Unauthorized(address caller);
+    error ZeroAddress();
+    error InvalidPatientId();
+    error EmptyRecordHash();
+    error RecordAlreadyLogged(uint256 patientId);
+    error NoOwnershipTransferPending();
+
     event RecordLogged(
         uint256 indexed patientId,
-        bytes32 recordHash,
-        uint256 timestamp,
-        address indexed sender
+        bytes32 indexed recordHash,
+        uint64 timestamp,
+        address indexed loggedBy
     );
+    event OwnershipTransferStarted(address indexed currentOwner, address indexed pendingOwner);
+    event OwnershipTransferred(address indexed previousOwner, address indexed newOwner);
+    event OwnershipTransferCancelled(address indexed currentOwner, address indexed cancelledOwner);
 
-    // The account that deploys the contract becomes the owner
+    modifier onlyOwner() {
+        if (msg.sender != owner) revert Unauthorized(msg.sender);
+        _;
+    }
+
     constructor() {
         owner = msg.sender;
+        emit OwnershipTransferred(address(0), msg.sender);
     }
 
-    // Logs a record's hash. Write-once: an existing entry can never be changed.
-    function logRecord(uint256 patientId, bytes32 recordHash) external {
-        require(msg.sender == owner, "Only the owner can log records");
-        require(!entries[patientId].exists, "Record already logged");
-        entries[patientId] = Entry(recordHash, block.timestamp, msg.sender, true);
-        emit RecordLogged(patientId, recordHash, block.timestamp, msg.sender);
+    /// @notice Write a record commitment once. Only the owner can submit it.
+    function logRecord(uint256 patientId, bytes32 recordHash) external onlyOwner {
+        if (patientId == 0) revert InvalidPatientId();
+        if (recordHash == bytes32(0)) revert EmptyRecordHash();
+        if (entries[patientId].exists) revert RecordAlreadyLogged(patientId);
+
+        uint64 loggedAt = uint64(block.timestamp);
+        entries[patientId] = Entry({
+            recordHash: recordHash,
+            timestamp: loggedAt,
+            loggedBy: msg.sender,
+            exists: true
+        });
+
+        emit RecordLogged(patientId, recordHash, loggedAt, msg.sender);
     }
 
-    // Returns the stored entry for a patient
+    /// @notice Start a two-step transfer so a typo cannot permanently lose write access.
+    function transferOwnership(address newOwner) external onlyOwner {
+        if (newOwner == address(0)) revert ZeroAddress();
+        pendingOwner = newOwner;
+        emit OwnershipTransferStarted(owner, newOwner);
+    }
+
+    /// @notice Complete an ownership transfer from the proposed new owner account.
+    function acceptOwnership() external {
+        if (msg.sender != pendingOwner) revert Unauthorized(msg.sender);
+
+        address previousOwner = owner;
+        owner = msg.sender;
+        pendingOwner = address(0);
+        emit OwnershipTransferred(previousOwner, msg.sender);
+    }
+
+    /// @notice Cancel a pending ownership transfer.
+    function cancelOwnershipTransfer() external onlyOwner {
+        address cancelledOwner = pendingOwner;
+        if (cancelledOwner == address(0)) revert NoOwnershipTransferPending();
+        pendingOwner = address(0);
+        emit OwnershipTransferCancelled(owner, cancelledOwner);
+    }
+
+    /// @notice Return the stored commitment and audit metadata for a record ID.
     function getRecord(uint256 patientId)
         external
         view
-        returns (bytes32, uint256, address, bool)
+        returns (bytes32 recordHash, uint64 timestamp, address loggedBy, bool exists)
     {
-        Entry memory e = entries[patientId];
-        return (e.recordHash, e.timestamp, e.sender, e.exists);
+        Entry storage entry = entries[patientId];
+        return (entry.recordHash, entry.timestamp, entry.loggedBy, entry.exists);
     }
 
-    // Returns true only if the given hash matches what was logged
-    function verifyRecord(uint256 patientId, bytes32 recordHash)
-        external
-        view
-        returns (bool)
-    {
-        Entry memory e = entries[patientId];
-        return e.exists && e.recordHash == recordHash;
+    /// @notice Return true only when the record exists and its commitment matches.
+    function verifyRecord(uint256 patientId, bytes32 candidateHash) external view returns (bool) {
+        Entry storage entry = entries[patientId];
+        return entry.exists && entry.recordHash == candidateHash;
     }
 }
