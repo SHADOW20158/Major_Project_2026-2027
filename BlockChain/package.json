@@ -7,7 +7,8 @@
     "node:local": "hardhat node --network hardhatMainnet --hostname 127.0.0.1 --port 8545",
     "deploy:local": "hardhat ignition deploy ignition/modules/IntegrityLog.ts --network localhost",
     "log:local": "hardhat run scripts/log-record.ts --network localhost",
-    "verify:local": "hardhat run scripts/verify-record.ts --network localhost"
+    "verify:local": "hardhat run scripts/verify-record.ts --network localhost",
+    "bridge:local": "hardhat run scripts/backend-bridge.ts --network localhost"
   },
   "devDependencies": {
     "@nomicfoundation/hardhat-toolbox-viem": "^5.0.7",

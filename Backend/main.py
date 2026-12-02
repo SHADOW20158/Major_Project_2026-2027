@@ -9,6 +9,7 @@ from database import Base, engine, SessionLocal
 from models import Patient, LedgerBlock
 from ledger import add_block, validate_chain
 from predictor import predict_condition
+from chain_service import ChainBridgeError, get_chain_status, log_record as log_record_on_chain, verify_record as verify_record_on_chain
 
 # Create the patients and ledger tables in healthcare.db if they don't exist yet.
 Base.metadata.create_all(bind=engine)
@@ -85,15 +86,65 @@ def create_patient(data: PatientInput, db: Session = Depends(get_db)):
     db.commit()               # save it to the database
     db.refresh(new_patient)   # reload to get the auto-generated ID
 
-    # Append a block to the ledger recording this event
+    # Keep the existing local SQLite hash-chain audit trail.
     block = add_block(db, new_patient.id, "RECORD_CREATED", new_patient.record_hash)
 
+    # Anchor only the record hash on the local Hardhat chain. The record itself
+    # stays in SQLite. Save the patient even if Hardhat is unavailable so the
+    # backend's ordinary database and ledger remain usable during a demo.
+    on_chain = None
+    on_chain_error = None
+    try:
+        on_chain = log_record_on_chain(new_patient.id, new_patient.record_hash)
+    except ChainBridgeError as exc:
+        on_chain_error = str(exc)
+
     return {
-        "message": "Patient record saved and logged on the ledger",
+        "message": "Patient record saved to the backend and local ledger",
         "id": new_patient.id,
         "record_hash": new_patient.record_hash,
         "ledger_block_id": block.id,
         "block_hash": block.block_hash,
+        "on_chain_tx": on_chain["transaction_hash"] if on_chain else None,
+        "on_chain_block": on_chain["block_number"] if on_chain else None,
+        "on_chain_error": on_chain_error,
+    }
+
+# Reports whether the local Hardhat node and deployed IntegrityLog contract respond.
+@app.get("/chain/status")
+def chain_status():
+    try:
+        return get_chain_status()
+    except ChainBridgeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+
+# Compares the current backend record hash with the write-once hash on-chain.
+@app.get("/chain/verify/{patient_id}")
+def verify_chain_record(patient_id: int, db: Session = Depends(get_db)):
+    patient = db.query(Patient).filter(Patient.id == patient_id).first()
+    if patient is None:
+        raise HTTPException(status_code=404, detail="Patient not found")
+    if not patient.record_hash:
+        raise HTTPException(status_code=422, detail="Patient record has no hash to verify")
+
+    try:
+        result = verify_record_on_chain(patient.id, patient.record_hash)
+    except ChainBridgeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+
+    integrity = (
+        "UNANCHORED" if not result["exists"]
+        else "OK" if result["hash_matches"]
+        else "TAMPERED"
+    )
+    return {
+        "id": patient.id,
+        "exists": result["exists"],
+        "on_chain_hash": result["stored_hash"],
+        "current_hash": "0x" + patient.record_hash.removeprefix("0x"),
+        "timestamp": result["timestamp"],
+        "logged_by": result["logged_by"],
+        "integrity": integrity,
     }
 
 # Returns every saved patient.

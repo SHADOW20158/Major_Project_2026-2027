@@ -2,7 +2,7 @@
 
 This folder contains the Solidity integrity contract and a local Hardhat workflow. The contract stores one 32-byte record commitment per application record ID. It does not store names, symptoms, or other medical text.
 
-> **Current scope:** this folder runs the contract on a local Hardhat chain. The FastAPI backend and React dashboard are not connected to this chain yet. Their existing “Ledger” is a separate SQLite hash chain.
+> **Demo scope:** the FastAPI backend can connect to this local Hardhat chain when configured below. Its “Ledger” remains a separate SQLite hash chain. Use synthetic records only; do not submit real patient information to a public chain.
 
 ## Folder map
 
@@ -12,6 +12,7 @@ BlockChain/
 ├── ignition/modules/IntegrityLog.ts    Repeatable deployment definition
 ├── scripts/log-record.ts               Write one record commitment
 ├── scripts/verify-record.ts            Read and compare a commitment
+├── scripts/backend-bridge.ts           Backend chain status, write, and verify calls
 ├── hardhat.config.ts                   Compiler and local network settings
 └── package.json                        Short commands for the workflow
 ```
@@ -72,6 +73,18 @@ npm run verify:local
 ```
 
 Expected output includes `Exists: true` and `Hash matches: true`. To demonstrate a mismatch, set `RECORD_HASH` to a different 32-byte value and run the verify command again; it will print `Hash matches: false` and return a non-zero exit code.
+
+## Connect the FastAPI and React prototype
+
+Start the Hardhat node and deploy IntegrityLog as above. In the **same PowerShell terminal used to start FastAPI**, set the deployed address (the local Hardhat node exposes unlocked demo accounts to the backend bridge):
+
+```powershell
+$env:INTEGRITY_LOG_ADDRESS = "PASTE_DEPLOYED_ADDRESS_HERE"
+```
+
+Then start the backend from `Backend` and the frontend from `Frontend/Healthcare_frontend`. When you save a new synthetic patient in the dashboard, FastAPI writes its SHA-256 record hash to SQLite and submits that hash to IntegrityLog. The dashboard's `/chain/status` and `/chain/verify/{id}` requests then display chain state and verification. If Hardhat is unavailable, the patient still saves to SQLite and the UI reports that it was not anchored.
+
+Restarting the local Hardhat node resets its chain state. Start a fresh node, deploy the contract again, update `INTEGRITY_LOG_ADDRESS`, and then start the backend. The hash written by this demo is derived from the entered name and symptoms; do not use real patient data with this unsalted demo hash.
 
 ## What the contract enforces
 

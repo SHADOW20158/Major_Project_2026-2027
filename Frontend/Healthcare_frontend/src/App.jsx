@@ -84,7 +84,7 @@ export default function App() {
     const cs = await api("/chain/status");
     if (cs.status === 404 || cs.status === 0) setChainInfo({ state: "na" });
     else if (cs.ok && cs.data?.connected) setChainInfo({ state: "on", data: cs.data });
-    else setChainInfo({ state: "offline" });
+    else setChainInfo({ state: "offline", error: cs.data?.detail || "Check the Hardhat node and deployed contract address." });
 
     const lv = await api("/ledger/validate");
     setLedgerInfo(lv.ok ? lv.data : null);
@@ -126,7 +126,9 @@ export default function App() {
     }
     setMsg({
       type: "ok",
-      text: `Record #${res.data.id} saved${res.data.on_chain_tx ? " and anchored on the blockchain" : ""}.`,
+      text: res.data.on_chain_tx
+        ? `Record #${res.data.id} saved and anchored on the blockchain.`
+        : `Record #${res.data.id} saved to the backend, but not anchored on the blockchain. ${res.data.on_chain_error || "Check the Hardhat node and deployed contract address."}`,
     });
     const pred = await api("/predict", { method: "POST", body: JSON.stringify({ symptoms }) });
     setAi(pred.ok ? pred.data : { unavailable: true });
@@ -178,7 +180,7 @@ export default function App() {
           Ledger:{" "}
           {ledgerInfo ? (ledgerInfo.valid ? `valid (${ledgerInfo.total_blocks} blocks)` : "BROKEN") : "not available"}
         </span>
-        <span className={`chip ${chainInfo.state === "on" ? "ok" : ""}`}>
+        <span className={`chip ${chainInfo.state === "on" ? "ok" : ""}`} title={chainInfo.error || undefined}>
           Blockchain:{" "}
           {chainInfo.state === "on"
             ? `connected (block ${chainInfo.data.block_number})`
