@@ -1,0 +1,4 @@
+model,accuracy,macro_precision,macro_recall,macro_f1,weighted_f1,top3_accuracy,train_time_s,inference_ms_mean,inference_ms_p95,cv5_accuracy_mean,cv5_accuracy_std,cv5_macro_f1_mean,cv5_macro_f1_std
+Logistic Regression,0.934,0.9458,0.9348,0.9306,0.9293,1.0,0.5913,1.823,2.366,0.9283,0.0216,0.9275,0.0223
+Naive Bayes,0.8868,0.9049,0.8862,0.8801,0.8789,0.967,0.0806,1.965,2.709,0.8962,0.0108,0.8931,0.0119
+Linear SVM,0.9528,0.9552,0.953,0.9519,0.9521,0.9906,0.1179,1.41,2.118,0.9519,0.0135,0.9524,0.0134

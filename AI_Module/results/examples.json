@@ -1,0 +1,74 @@
+[
+  {
+    "text": "I have a high fever with chills and sweating, along with a severe headache and body aches",
+    "top_predictions": [
+      {
+        "condition": "malaria",
+        "confidence": 0.278
+      },
+      {
+        "condition": "dengue",
+        "confidence": 0.146
+      },
+      {
+        "condition": "typhoid",
+        "confidence": 0.054
+      }
+    ],
+    "key_terms": [
+      "chills",
+      "sweating",
+      "fever chills",
+      "headache",
+      "high fever"
+    ]
+  },
+  {
+    "text": "My skin has an itchy red rash with small blisters on my arms and legs",
+    "top_predictions": [
+      {
+        "condition": "psoriasis",
+        "confidence": 0.237
+      },
+      {
+        "condition": "chicken pox",
+        "confidence": 0.121
+      },
+      {
+        "condition": "fungal infection",
+        "confidence": 0.094
+      }
+    ],
+    "key_terms": [
+      "skin",
+      "skin itchy",
+      "arms",
+      "small",
+      "itchy"
+    ]
+  },
+  {
+    "text": "I feel burning pain in my upper stomach after eating and I often have acid in my throat",
+    "top_predictions": [
+      {
+        "condition": "peptic ulcer disease",
+        "confidence": 0.186
+      },
+      {
+        "condition": "gastroesophageal reflux disease",
+        "confidence": 0.159
+      },
+      {
+        "condition": "allergy",
+        "confidence": 0.058
+      }
+    ],
+    "key_terms": [
+      "stomach",
+      "upper",
+      "burning",
+      "burning pain",
+      "eating"
+    ]
+  }
+]

@@ -1,0 +1,10 @@
+{
+  "generated": "2026-12-02 02:35",
+  "python": "3.14.4",
+  "scikit_learn": "1.9.1",
+  "pandas": "3.1.2",
+  "numpy": "2.5.5",
+  "platform": "Windows 11 (AMD64)",
+  "logical_cpus": 12,
+  "random_seed": 42
+}

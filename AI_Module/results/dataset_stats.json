@@ -1,0 +1,15 @@
+{
+  "source": "local file symptoms.csv",
+  "rows_raw": 1065,
+  "exact_duplicate_texts_removed": 5,
+  "texts_with_conflicting_labels": 0,
+  "rows_used": 1060,
+  "classes": 22,
+  "class_size_min": 37,
+  "class_size_max": 50,
+  "class_size_mean": 48.2,
+  "words_per_text_mean": 28.9,
+  "words_per_text_median": 28.0,
+  "words_per_text_min": 7,
+  "words_per_text_max": 59
+}
